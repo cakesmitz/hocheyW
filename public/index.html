@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>hockeyW</title>
+
+<script src="/socket.io/socket.io.js"></script>
+
+<style>
+body{
+margin:0;
+overflow:hidden;
+font-family:Arial;
+}
+
+#menu{
+position:fixed;
+inset:0;
+background:white;
+display:flex;
+flex-direction:column;
+justify-content:center;
+align-items:center;
+gap:10px;
+}
+
+.panel{
+position:fixed;
+inset:0;
+background:white;
+display:none;
+flex-direction:column;
+justify-content:center;
+align-items:center;
+gap:10px;
+}
+
+canvas{display:none;}
+
+button,input{
+padding:10px;
+font-size:18px;
+}
+</style>
+</head>
+<body>
+
+<!-- MENU -->
+<div id="menu">
+<h1>hockeyW</h1>
+
+<input id="nick" placeholder="ник">
+
+<!-- ИЗМЕНЕНО -->
+<button onclick="playBot()"> Игра с ботом</button>
+<button onclick="openSet()">Настройки</button>
+<button onclick="openDon()"> Донат</button>
+<button onclick="openDuel()"> Дуэль</button>
+</div>
+
+<div id="settings" class="panel">
+<h2>Настройки</h2>
+<button onclick="back()">Назад</button>
+</div>
+
+<div id="donate" class="panel">
+<h2>Донат (заглушка)</h2>
+<button onclick="back()">Назад</button>
+</div>
+
+<div id="duel" class="panel">
+<h2>Дуэль (онлайн)</h2>
+<p>Скоро 1v1</p>
+<button onclick="back()">Назад</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+
+const socket = io();
+const c = document.getElementById("game");
+const ctx = c.getContext("2d");
+
+c.width = innerWidth;
+c.height = innerHeight;
+
+addEventListener("resize",()=>{
+c.width = innerWidth;
+c.height = innerHeight;
+});
+
+/* UI */
+function showMenu(){
+menu.style.display="flex";
+settings.style.display="none";
+donate.style.display="none";
+duel.style.display="none";
+c.style.display="none";
+}
+
+function openSet(){menu.style.display="none";settings.style.display="flex";}
+function openDon(){menu.style.display="none";donate.style.display="flex";}
+function openDuel(){menu.style.display="none";duel.style.display="flex";}
+function back(){showMenu();}
+
+/* GAME */
+let nick="";
+let players={};
+
+socket.on("state",(data)=>players=data);
+
+/* PLAYER */
+let me={x:400,y:400};
+
+/* POINTER */
+let p={x:0,y:0,down:false};
+
+c.onmousedown=()=>p.down=true;
+c.onmouseup=()=>p.down=false;
+c.onmousemove=e=>{p.x=e.clientX;p.y=e.clientY;};
+
+/* BOT + PUCK */
+let puck={x:500,y:300,r:12,vx:0,vy:0};
+let bot={x:300,y:200,r:20,speed:3};
+
+const pad=20;
+
+/* BOT */
+function botMove(){
+if(puck.x>bot.x)bot.x+=bot.speed;
+if(puck.x<bot.x)bot.x-=bot.speed;
+if(puck.y>bot.y)bot.y+=bot.speed;
+if(puck.y<bot.y)bot.y-=bot.speed;
+}
+
+/* HIT */
+function hit(obj){
+let dx=puck.x-obj.x;
+let dy=puck.y-obj.y;
+let d=Math.sqrt(dx*dx+dy*dy);
+
+if(d<puck.r+obj.r){
+let a=Math.atan2(dy,dx);
+puck.vx=Math.cos(a)*6;
+puck.vy=Math.sin(a)*6;
+}
+}
+
+/* DRAW */
+function draw(o,color){
+ctx.beginPath();
+ctx.fillStyle=color;
+ctx.arc(o.x,o.y,o.r,0,Math.PI*2);
+ctx.fill();
+}
+
+/* 🏒 ИГРА С БОТОМ */
+function playBot(){
+
+nick=document.getElementById("nick").value;
+if(!nick)return alert("введи ник");
+
+menu.style.display="none";
+c.style.display="block";
+
+loop();
+}
+
+/* LOOP */
+function loop(){
+
+ctx.clearRect(0,0,c.width,c.height);
+
+/* поле */
+ctx.fillStyle="white";
+ctx.fillRect(pad,pad,c.width-pad*2,c.height-pad*2);
+
+/* ворота */
+ctx.fillStyle="black";
+ctx.fillRect(c.width/2-120,40,240,20);
+ctx.fillRect(c.width/2-120,c.height-60,240,20);
+
+/* движение */
+if(p.down){
+me.x+=(p.x-me.x)*0.2;
+me.y+=(p.y-me.y)*0.2;
+}
+
+/* 🔵 ТЫ СИНИЙ */
+draw(me,"deepskyblue");
+
+/* бот */
+botMove();
+draw(bot,"red");
+
+/* шайба */
+puck.x+=puck.vx;
+puck.y+=puck.vy;
+
+puck.vx*=0.99;
+puck.vy*=0.99;
+
+/* столкновения */
+hit(me);
+hit(bot);
+
+/* границы */
+if(puck.x<pad+puck.r){puck.x=pad+puck.r;puck.vx*=-1;}
+if(puck.x>c.width-pad-puck.r){puck.x=c.width-pad-puck.r;puck.vx*=-1;}
+if(puck.y<pad+puck.r){puck.y=pad+puck.r;puck.vy*=-1;}
+if(puck.y>c.height-pad-puck.r){puck.y=c.height-pad-puck.r;puck.vy*=-1;}
+
+/* шайба */
+draw(puck,"black");
+
+/* онлайн */
+socket.emit("move",{x:me.x,y:me.y,nick:nick});
+
+/* игроки */
+for(let id in players){
+let p=players[id];
+draw({x:p.x,y:p.y,r:18},"green");
+
+ctx.fillStyle="black";
+ctx.fillText(p.nick,p.x-20,p.y-25);
+}
+
+/* ник */
+ctx.fillStyle="black";
+ctx.fillText(nick,20,30);
+
+requestAnimationFrame(loop);
+}
+
+</script>
+
+</body>
+</html>
